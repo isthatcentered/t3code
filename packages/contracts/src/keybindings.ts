@@ -67,6 +67,8 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "sidebar.toggle",
   "navigation.back",
   "navigation.forward",
+  "list.previous",
+  "list.next",
   "terminal.toggle",
   "terminal.split",
   "terminal.splitVertical",

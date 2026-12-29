@@ -56,6 +56,7 @@ export interface ShortcutMatchContext {
   isWeb: boolean;
   isDesktop: boolean;
   editableFocus?: boolean;
+  listFocus?: boolean;
   [key: string]: boolean;
 }
 
@@ -81,6 +82,47 @@ const TERMINAL_WORD_FORWARD = "\u001bf";
 const TERMINAL_LINE_START = "\u0001";
 const TERMINAL_LINE_END = "\u0005";
 const TERMINAL_DELETE_TO_LINE_START = "\u0015";
+
+const LIST_FOCUS_ANCESTOR_SELECTOR = [
+  '[role="listbox"]',
+  '[role="menu"]',
+  '[data-slot="menu-popup"][data-open]',
+  '[data-slot="select-popup"][data-open]',
+  '[data-model-picker-sidebar="true"]',
+  "[data-model-picker-effort]",
+  '[data-composer-stash-drawer="true"]',
+].join(",");
+
+function isListNavigationCommand(command: KeybindingCommand): boolean {
+  return command === "list.next" || command === "list.previous";
+}
+
+function isListElement(target: EventTarget | null): target is Element {
+  return (
+    typeof target === "object" &&
+    target !== null &&
+    "nodeType" in target &&
+    target.nodeType === 1 &&
+    typeof (target as Partial<Element>).getAttribute === "function" &&
+    typeof (target as Partial<Element>).closest === "function"
+  );
+}
+
+export function isListFocusTarget(target: EventTarget | null): boolean {
+  if (!isListElement(target)) return false;
+  const role = target.getAttribute("role");
+  if (role === "combobox") {
+    return target.getAttribute("aria-expanded") === "true";
+  }
+  if (
+    target.getAttribute("aria-autocomplete") === "list" &&
+    target.getAttribute("aria-expanded") === "true"
+  ) {
+    return true;
+  }
+  return target.closest(LIST_FOCUS_ANCESTOR_SELECTOR) !== null;
+}
+
 function resolvePlatform(options: ShortcutMatchOptions | undefined): string {
   return options?.platform ?? navigator.platform;
 }
@@ -94,6 +136,7 @@ function resolveContext(options: ShortcutMatchOptions | undefined): ShortcutMatc
     isWeb: !isElectron,
     isDesktop: isElectron,
     editableFocus: false,
+    listFocus: false,
     isMac: isMacPlatform(resolvePlatform(options)),
     ...options?.context,
   };
@@ -178,6 +221,7 @@ export function effectiveShortcutsForCommand(
     if (!binding) continue;
     const key = binding.shortcut.key;
     if (boundKeys === null ? key !== singleKey : !boundKeys.has(key)) continue;
+    if (isListNavigationCommand(binding.command) && !context.listFocus) continue;
     if (!matchesWhenClause(binding.whenAst, context)) continue;
 
     const shortcut = shortcutForContext(binding, context);
@@ -313,6 +357,7 @@ function matchShortcutCommand(
     ) {
       resolved.editableFocus = isEditableFocused(event.target ?? document.activeElement);
     }
+    resolved.listFocus = isListFocusTarget(event.target ?? null);
     context = resolved;
     return resolved;
   };
@@ -322,6 +367,7 @@ function matchShortcutCommand(
     if (!binding) continue;
     if (!matchesKey(binding)) continue;
     const bindingContext = readContext();
+    if (isListNavigationCommand(binding.command) && !bindingContext.listFocus) continue;
     const contextDependent = resolveShortcutForComposerModifier(binding, true) !== binding.shortcut;
     if (contextDependent && !matchesEvent(shortcutForContext(binding, bindingContext))) continue;
     if (!matchesWhenClause(binding.whenAst, bindingContext)) continue;
@@ -418,6 +464,9 @@ export function shortcutContextForCommand(
       }
     };
     collect(rule.whenAst);
+    if (isListNavigationCommand(command)) {
+      context.listFocus ??= true;
+    }
     // Skips rules disabled with `false`, written for another platform, or shadowed there.
     if (effectiveShortcutsForCommand(keybindings, command, { ...options, context }).length > 0) {
       return context;

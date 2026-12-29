@@ -20,6 +20,7 @@ import {
   registerCommands,
   runMainWindowCommand,
 } from "../shortcuts/dispatcher";
+import { registerListNavigationCommands } from "../shortcuts/listNavigationCommands";
 import { useQuietThreadShell } from "../state/entities";
 import { useEnvironmentShellStatus } from "../state/shell";
 import { environmentThreadShells, useEnvironmentThread } from "../state/threads";
@@ -130,6 +131,7 @@ function startPopoutWindow(view: Window): () => void {
       { "workspace.focusNext": moveFocus(1), "workspace.focusPrevious": moveFocus(-1) },
       { view, capture: true },
     ),
+    registerListNavigationCommands({ view }),
     registerOpenFavoriteEditorCommand(view),
   ];
   return () => {

@@ -14,6 +14,7 @@ import type {
 import {
   findStepFromShortcut,
   formatShortcutLabel,
+  isListFocusTarget,
   isRichTextBoldShortcut,
   isRichTextFormattingShortcut,
   isSidebarToggleShortcut,
@@ -755,6 +756,121 @@ describe("composer and pull request shortcuts", () => {
       "composer.sendAndNextThread",
     );
     assert.isAbove(reads, 0);
+  });
+});
+
+function fakeListElement(
+  attributes: Record<string, string>,
+  matchesSelector?: (selector: string) => boolean,
+): Element {
+  return {
+    nodeType: 1,
+    getAttribute: (name: string) => attributes[name] ?? null,
+    closest: (selector: string) => (matchesSelector?.(selector) ? ({} as Element) : null),
+  } as unknown as Element;
+}
+
+describe("list navigation commands", () => {
+  const expandedCombobox = fakeListElement({ role: "combobox", "aria-expanded": "true" });
+  const closedCombobox = fakeListElement({ role: "combobox", "aria-expanded": "false" });
+  const selectOption = fakeListElement({ role: "option" }, (selector) =>
+    selector.includes('[role="listbox"]'),
+  );
+  const menuItem = fakeListElement({ role: "menuitem" }, (selector) =>
+    selector.includes('[role="menu"]'),
+  );
+  const openSuggestions = fakeListElement({
+    role: "textbox",
+    "aria-autocomplete": "list",
+    "aria-expanded": "true",
+  });
+  const closedSuggestions = fakeListElement({
+    role: "textbox",
+    "aria-autocomplete": "list",
+    "aria-expanded": "false",
+  });
+  const plainTextbox = fakeListElement({ role: "textbox" });
+
+  it("detects open comboboxes, listboxes, menus, and suggestion textboxes as list focus", () => {
+    assert.isTrue(isListFocusTarget(expandedCombobox));
+    assert.isTrue(isListFocusTarget(selectOption));
+    assert.isTrue(isListFocusTarget(menuItem));
+    assert.isTrue(isListFocusTarget(openSuggestions));
+    assert.isFalse(isListFocusTarget(closedCombobox));
+    assert.isFalse(isListFocusTarget(closedSuggestions));
+    assert.isFalse(isListFocusTarget(plainTextbox));
+    assert.isFalse(isListFocusTarget(null));
+  });
+
+  it("resolves default Ctrl+N and Ctrl+P to list navigation only inside open lists", () => {
+    const ctrlN = (target: EventTarget | null = null) => ({
+      ...event({ key: "n", ctrlKey: true }),
+      target,
+    });
+    const ctrlP = (target: EventTarget | null = null) => ({
+      ...event({ key: "p", ctrlKey: true }),
+      target,
+    });
+
+    for (const platform of ["MacIntel", "Linux"]) {
+      for (const target of [expandedCombobox, selectOption, menuItem, openSuggestions]) {
+        assert.strictEqual(
+          resolveShortcutCommand(ctrlN(target), DEFAULT_RESOLVED_KEYBINDINGS, { platform }),
+          "list.next",
+        );
+        assert.strictEqual(
+          resolveShortcutCommand(ctrlP(target), DEFAULT_RESOLVED_KEYBINDINGS, { platform }),
+          "list.previous",
+        );
+      }
+    }
+
+    assert.isNull(
+      resolveShortcutCommand(ctrlN(plainTextbox), DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "MacIntel",
+      }),
+    );
+    assert.isNull(
+      resolveShortcutCommand(ctrlN(closedCombobox), DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "MacIntel",
+      }),
+    );
+    assert.strictEqual(
+      resolveShortcutCommand(ctrlN(plainTextbox), DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "Linux",
+      }),
+      "chat.new",
+    );
+    assert.strictEqual(
+      resolveShortcutCommand(ctrlP(closedCombobox), DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "Linux",
+      }),
+      "filePicker.toggle",
+    );
+  });
+
+  it("ignores list rules outside a list even without a when clause, and preserves shortcut labels", () => {
+    const keybindings = compileResolvedKeybindingsConfig([
+      { key: "mod+n", command: "chat.new", when: "!terminalFocus" },
+      { key: "ctrl+n", command: "list.next" },
+    ]);
+    assert.strictEqual(
+      resolveShortcutCommand(
+        { ...event({ key: "n", ctrlKey: true }), target: plainTextbox },
+        keybindings,
+        { platform: "Linux", context: { listFocus: true } },
+      ),
+      "chat.new",
+    );
+    assert.strictEqual(shortcutLabelForCommand(keybindings, "chat.new", "Linux"), "Ctrl+N");
+    const listContext = shortcutContextForCommand(keybindings, "list.next", { platform: "Linux" });
+    assert.strictEqual(
+      shortcutLabelForCommand(keybindings, "list.next", {
+        platform: "Linux",
+        context: listContext,
+      }),
+      "Ctrl+N",
+    );
   });
 });
 
